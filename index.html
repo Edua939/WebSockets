@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Informe: WebSockets, MQTT y comunicación en tiempo real</title>
+  <style>
+    :root{
+      --bg: #ffffff;
+      --panel: #fbfbff;
+      --text: #e7eaf6;
+      --muted: #a9afc7;
+      --accent: #6ee7ff;
+      --accent-2: #8cffda;
+      --card: #1f2338;
+      --ok: #79ffb7;
+      --warn: #ffd66e;
+      --link: #7dd3fc;
+      --shadow: 0 12px 30px rgba(0,0,0,0.35);
+      --radius: 14px;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, "Helvetica Neue", Arial, "Noto Sans", "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", sans-serif;
+      background: radial-gradient(1200px 600px at 20% -10%, #1a1435 0%, #181030 40%, #111135 100%);
+      color: var(--text);
+      line-height: 1.6;
+    }
+
+    /* Top header */
+    .header{
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: saturate(120%) blur(10px);
+      background: linear-gradient(180deg, rgba(23,26,42,0.85) 0%, rgba(23,26,42,0.55) 100%);
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .header-inner{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:1rem;
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 14px 20px;
+    }
+    .id-block{
+      display:flex;
+      flex-direction:column;
+      gap:2px;
+      min-width: 220px;
+    }
+    .id-block .label{color:var(--muted); font-size:12px; letter-spacing:.2px}
+    .id-row{
+      display:flex;
+      gap:10px;
+      align-items:center;
+      flex-wrap:wrap;
+    }
+    .pill{
+      background: linear-gradient(180deg, #241f42 0%, #1b1f37 100%);
+      border: 1px solid rgba(255,255,255,0.08);
+      color: var(--text);
+      padding: 6px 10px;
+      border-radius: 10px;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    .career{
+      flex:1;
+      text-align:center;
+      font-weight:700;
+      letter-spacing:.3px;
+      color: var(--accent);
+      text-shadow: 0 2px 18px rgba(110, 231, 255, 0.25);
+    }
+    .topic{
+      min-width: 280px;
+      text-align:right;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* Page layout */
+    .page{
+      max-width: 1100px;
+      margin: 26px auto 80px;
+      padding: 0 20px;
+      display:grid;
+      grid-template-columns: 280px 1fr;
+      gap: 20px;
+    }
+    @media (max-width: 980px){
+      .page{grid-template-columns: 1fr}
+      .toc{order:-1}
+    }
+
+    /* TOC / Sidebar */
+    .toc{
+      position: sticky;
+      top: 72px;
+      align-self: start;
+      background: linear-gradient(180deg, #1b1f37 0%, #161a2e 100%);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 16px;
+    }
+    .toc h3{
+      margin:0 0 8px;
+      font-size: 16px;
+      color: var(--accent-2);
+      letter-spacing:.3px;
+    }
+    .search{
+      position: relative;
+      margin: 10px 0 14px;
+    }
+    .search input{
+      width: 100%;
+      background: #121528;
+      border: 1px solid rgba(255,255,255,0.08);
+      color: var(--text);
+      padding: 10px 12px 10px 36px;
+      border-radius: 10px;
+      outline: none;
+      transition: border-color .2s ease;
+    }
+    .search input:focus{border-color: rgba(110, 231, 255, 0.45)}
+    .search .icon{
+      position:absolute; left:10px; top:50%; transform:translateY(-50%); color: var(--muted); font-size: 14px;
+    }
+    .toc ul{
+      list-style:none; margin:0; padding:0;
+      display:flex; flex-direction:column; gap: 6px;
+    }
+    .toc a{
+      display:flex; align-items:center; gap:8px;
+      text-decoration:none;
+      color: var(--text);
+      background: #141733;
+      border: 1px solid rgba(255,255,255,0.06);
+      padding: 10px 12px;
+      border-radius: 10px;
+      transition: transform .08s ease, background .2s ease, border-color .2s ease;
+    }
+    .toc a:hover{background:#192042; border-color: rgba(110, 231, 255, 0.35)}
+    .toc a.active{background:#1f274a; border-color: rgba(140, 255, 218, 0.4)}
+    .toc .tiny{color: var(--muted); font-size: 12px; margin-top:10px}
+
+    /* Content */
+    .card{
+      background: linear-gradient(180deg, #1b1f37 0%, #161a2e 100%);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+    .hero{
+      overflow:hidden;
+      position:relative;
+      padding: 26px 26px 22px;
+    }
+    .hero h1{
+      margin:0;
+      font-size: 28px;
+      letter-spacing:.3px;
+    }
+    .hero p{
+      margin: 8px 0 0;
+      color: var(--muted);
+      font-size: 15px;
+    }
+    .hero .chips{
+      display:flex; flex-wrap:wrap; gap:8px; margin-top: 14px;
+    }
+    .chip{
+      background: #141733;
+      border: 1px solid rgba(255,255,255,0.08);
+      color: var(--text);
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+    }
+    .gradient-line{
+      height: 2px;
+      background: linear-gradient(90deg, rgba(110, 231, 255, 0) 0%, rgba(110, 231, 255, 0.65) 50%, rgba(140, 255, 218, 0) 100%);
+      border-radius: 999px;
+      margin: 6px 0 0;
+    }
+
+    .section{
+      margin-top: 18px;
+      padding: 20px 24px 24px;
+    }
+    .section h2{
+      margin:0 0 8px;
+      font-size: 22px;
+      color: var(--accent-2);
+    }
+    .section h3{
+      margin: 16px 0 8px;
+      font-size: 18px;
+      color: var(--link);
+    }
+    .section p{margin:6px 0 0}
+    .grid{
+      display:grid; gap:12px;
+      grid-template-columns: repeat(3, 1fr);
+    }
+    @media (max-width: 900px){ .grid{grid-template-columns: 1fr 1fr} }
+    @media (max-width: 640px){ .grid{grid-template-columns: 1fr} }
+
+    .info{
+      background: #141733;
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .info strong{color: var(--text)}
+    .kbd{
+      background:#0f132a; border:1px solid rgba(255,255,255,0.08);
+      border-radius:6px; padding:2px 6px; font-size:12px; color: var(--muted)
+    }
+
+    /* Footer note */
+    .footer-note{
+      margin-top:14px; padding:16px 20px; font-size:13px; color: var(--muted);
+      background: #121528; border: 1px dashed rgba(255,255,255,0.08); border-radius: 12px;
+    }
+
+    /* Smooth scroll highlight */
+    .section:target{
+      outline: 2px solid rgba(110, 231, 255, 0.45);
+      border-radius: 12px;
+      scroll-margin-top: 86px;
+      animation: pulse 1.5s ease 1;
+    }
+    @keyframes pulse{
+      0%{box-shadow: 0 0 0 0 rgba(110, 231, 255, 0.0)}
+      50%{box-shadow: 0 0 0 12px rgba(110, 231, 255, 0.12)}
+      100%{box-shadow: 0 0 0 0 rgba(110, 231, 255, 0.0)}
+    }
+
+    /* Simple badges */
+    .badge{font-size:12px; color: var(--muted)}
+    .list{margin:8px 0 0; padding-left:18px}
+    .list li{margin:4px 0}
+    .note{color: var(--muted); font-size: 14px}
+    .quote{
+      margin: 10px 0;
+      padding: 10px 12px;
+      border-left: 3px solid var(--accent);
+      background: #141733;
+      border-radius: 8px;
+      color: var(--muted);
+    }
+
+    /* Input style for editable name/cedula */
+    .inline-input{
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-weight: 600;
+      padding: 0;
+      outline: none;
+      border-bottom: 1px dashed rgba(255,255,255,0.2);
+    }
+    .inline-input::placeholder{color: #7a819f}
+  </style>
+</head>
+<body>
+
+  <!-- Sticky header -->
+  <header class="header" aria-label="Encabezado del informe">
+    <div class="header-inner">
+      <div class="id-block">
+        <span class="label">Identificación</span>
+        <div class="id-row">
+          <span class="pill">Nombre: <input class="inline-input" id="nombre" type="text" placeholder="Eduardo Gonzalez" /></span>
+          <span class="pill">Cédula: <input class="inline-input" id="cedula" type="text" placeholder="V-30874505" /></span>
+        </div>
+      </div>
+
+      <div class="career">Teleproceso</div>
+
+      <div class="topic">Tema: WebSockets, MQTT y comunicación en tiempo real</div>
+    </div>
+  </header>
+
+  <main class="page">
+    <!-- Interactive TOC -->
+    <aside class="toc" aria-label="Índice interactivo">
+      <h3>Índice</h3>
+
+      <div class="search">
+        <span class="icon">🔎</span>
+        <input id="filter" type="text" placeholder="Filtra secciones (ej. MQTT, WebSockets)" aria-label="Filtrar índice" />
+      </div>
+
+      <ul id="toc-list">
+        <li><a href="#introduccion">Introducción</a></li>
+        <li><a href="#conceptos-clave">Conceptos clave</a></li>
+        <li><a href="#websockets">WebSockets</a></li>
+        <li><a href="#mqtt">MQTT</a></li>
+        <li><a href="#comparacion">Comparación y casos de uso</a></li>
+        <li><a href="#arquitectura">Arquitectura de sistemas en tiempo real</a></li>
+        <li><a href="#buenas-practicas">Buenas prácticas</a></li>
+        <li><a href="#conclusiones">Conclusiones</a></li>
+        <li><a href="#glosario">Glosario breve</a></li>
+        <li><a href="#referencias">Referencias sugeridas</a></li>
+      </ul>
+
+      <div class="tiny">Consejo: usa la barra de búsqueda para saltar rápido.</div>
+    </aside>
+
+    <!-- Content -->
+    <section>
+      <div class="card hero">
+        <h1>Informe: WebSockets, MQTT y comunicación en tiempo real</h1>
+        <p>Este informe presenta los fundamentos, diferencias y aplicaciones de tecnologías clave para comunicación bidireccional y eficiente en sistemas modernos.</p>
+        <div class="chips">
+          <span class="chip">Tiempo real</span>
+          <span class="chip">Bidireccional</span>
+          <span class="chip">Eficiencia</span>
+          <span class="chip">Escalabilidad</span>
+        </div>
+        <div class="gradient-line"></div>
+      </div>
+
+      <article id="introduccion" class="card section">
+        <h2>Introducción</h2>
+        <p>La experiencia del usuario en tiempo real exige canales de comunicación que reduzcan latencia, sean confiables y escalen con millones de eventos por minuto. WebSockets y MQTT abordan esta necesidad desde ángulos distintos: aplicaciones web interactivas y ecosistemas IoT distribuidos.</p>
+        <p>Este documento te guía por conceptos esenciales, arquitectura, ventajas y decisiones prácticas. La interfaz está diseñada para ser clara, agradable y navegable, con un índice interactivo que te lleva a cada sección con un clic.</p>
+        <div class="info">
+          <strong>Objetivo:</strong> Comprender cuándo usar WebSockets o MQTT, cómo se construyen sistemas en tiempo real y qué buenas prácticas aplican.
+        </div>
+      </article>
+
+      <article id="conceptos-clave" class="card section">
+        <h2>Conceptos clave</h2>
+        <div class="grid">
+          <div class="info">
+            <strong>Tiempo real</strong>
+            <p>Comunicación con latencias bajas y respuestas inmediatas percibidas por el usuario o dispositivo.</p>
+          </div>
+          <div class="info">
+            <strong>Latencia</strong>
+            <p>Demora entre emisión y recepción de un mensaje; se mide en milisegundos y guía la elección tecnológica.</p>
+          </div>
+          <div class="info">
+            <strong>Fiabilidad</strong>
+            <p>Garantías de entrega, reintentos y persistencia según necesidades de la aplicación.</p>
+          </div>
+        </div>
+        <p class="note">Estas propiedades se equilibran con costos, complejidad y restricciones de red.</p>
+      </article>
+
+      <article id="websockets" class="card section">
+        <h2>WebSockets</h2>
+        <h3>Descripción general</h3>
+        <p>WebSocket es un protocolo que habilita un canal TCP persistente y bidireccional entre cliente y servidor, ideal para aplicaciones web con actualizaciones en vivo.</p>
+        <h3>Características</h3>
+        <ul class="list">
+          <li><strong>Canal único:</strong> evita el polling repetitivo de HTTP manteniendo la conexión abierta.</li>
+          <li><strong>Bidireccional:</strong> el servidor puede enviar eventos sin peticiones previas del cliente.</li>
+          <li><strong>Integración web:</strong> disponible nativamente en navegadores mediante la API <span class="kbd">WebSocket</span>.</li>
+        </ul>
+        <h3>Casos de uso típicos</h3>
+        <ul class="list">
+          <li><strong>Chats y colaboración:</strong> mensajes instantáneos y presencia de usuarios.</li>
+          <li><strong>Trading y dashboards:</strong> precios, métricas y eventos en vivo.</li>
+          <li><strong>Notificaciones en tiempo real:</strong> alertas empujadas desde el servidor.</li>
+        </ul>
+      </article>
+
+      <article id="mqtt" class="card section">
+        <h2>MQTT</h2>
+        <h3>Descripción general</h3>
+        <p>MQTT es un protocolo ligero orientado a publicación–suscripción, optimizado para redes inestables y dispositivos IoT con recursos limitados.</p>
+        <h3>Características</h3>
+        <ul class="list">
+          <li><strong>Broker central:</strong> los clientes publican y se suscriben a temas; el broker enruta mensajes.</li>
+          <li><strong>QoS:</strong> niveles de calidad de servicio (0, 1, 2) para balancear rendimiento y fiabilidad.</li>
+          <li><strong>Bajo consumo:</strong> encabezados mínimos y persistencia opcional para links intermitentes.</li>
+        </ul>
+        <h3>Casos de uso típicos</h3>
+        <ul class="list">
+          <li><strong>Telemetría IoT:</strong> sensores y actuadores distribuidos.</li>
+          <li><strong>Control industrial:</strong> eventos de producción y mantenimiento.</li>
+          <li><strong>Domótica:</strong> hogares conectados y automatización.</li>
+        </ul>
+      </article>
+
+      <article id="comparacion" class="card section">
+        <h2>Comparación y casos de uso</h2>
+        <div class="grid">
+          <div class="info">
+            <strong>Modelo de comunicación</strong>
+            <p>WebSocket: cliente–servidor directo. MQTT: pub/sub vía broker.</p>
+          </div>
+          <div class="info">
+            <strong>Entorno</strong>
+            <p>WebSocket: navegadores y apps. MQTT: dispositivos y gateways.</p>
+          </div>
+          <div class="info">
+            <strong>Fiabilidad</strong>
+            <p>WebSocket: depende de app/infra. MQTT: QoS definido por protocolo.</p>
+          </div>
+        </div>
+        <div class="quote">Regla práctica: usa WebSockets para UX interactiva y MQTT para telemetría masiva y enlaces inestables.</div>
+      </article>
+
+      <article id="arquitectura" class="card section">
+        <h2>Arquitectura de sistemas en tiempo real</h2>
+        <h3>Componentes comunes</h3>
+        <ul class="list">
+          <li><strong>Ingesta:</strong> recoge eventos desde clientes, dispositivos o servicios.</li>
+          <li><strong>Procesamiento:</strong> filtra, enriquece y transforma flujos.</li>
+          <li><strong>Distribución:</strong> entrega a consumidores (UI, microservicios, almacenamiento).</li>
+          <li><strong>Observabilidad:</strong> métricas, trazas y logs para salud del sistema.</li>
+        </ul>
+        <h3>Patrones útiles</h3>
+        <ul class="list">
+          <li><strong>Backpressure:</strong> controla el ritmo para evitar sobrecarga.</li>
+          <li><strong>Retry y deduplicación:</strong> asegura consistencia en redes poco fiables.</li>
+          <li><strong>Gateways y edge:</strong> acercan procesamiento a dispositivos y usuarios.</li>
+        </ul>
+      </article>
+
+      <article id="buenas-practicas" class="card section">
+        <h2>Buenas prácticas</h2>
+        <ul class="list">
+          <li><strong>Seguridad:</strong> TLS, autenticación basada en tokens y políticas de autorización.</li>
+          <li><strong>Versionado de mensajes:</strong> esquemas compatibles con cambios.</li>
+          <li><strong>Monitoreo:</strong> alertas por latencia, errores y reconexiones.</li>
+          <li><strong>Pruebas de carga:</strong> evalúa límites y planifica escalado.</li>
+        </ul>
+      </article>
+
+      <article id="conclusiones" class="card section">
+        <h2>Conclusiones</h2>
+        <p>WebSockets brillan en experiencias web interactivas con baja latencia y actualizaciones en vivo. MQTT destaca en IoT y escenarios pub/sub con control de fiabilidad y bajo consumo. Elegir correctamente depende del entorno, modelo de comunicación y garantías requeridas.</p>
+        <div class="footer-note">
+          Nota: Completa los campos de nombre y cédula en el encabezado. Este informe está listo para presentación digital y navegación suave.
+        </div>
+      </article>
+
+      <article id="glosario" class="card section">
+        <h2>Glosario breve</h2>
+        <ul class="list">
+          <li><strong>Broker:</strong> servidor que enruta mensajes en pub/sub.</li>
+          <li><strong>QoS:</strong> niveles de entrega de MQTT (0, 1, 2).</li>
+          <li><strong>Handshake:</strong> negociación inicial de una conexión.</li>
+        </ul>
+      </article>
+
+      <article id="referencias" class="card section">
+        <h2>Referencias sugeridas</h2>
+        <ul class="list">
+          <li><strong>RFC 6455:</strong> Especificación de WebSocket.</li>
+          <li><strong>OASIS:</strong> Especificación de MQTT 3.1.1/5.0.</li>
+          <li><strong>OWASP:</strong> Guías de seguridad para aplicaciones en tiempo real.</li>
+        </ul>
+      </article>
+    </section>
+  </main>
+
+  <script>
+    // Índice interactivo: filtro y estado activo
+    const filterInput = document.getElementById('filter');
+    const tocList = document.getElementById('toc-list');
+    const links = Array.from(tocList.querySelectorAll('a'));
+
+    filterInput.addEventListener('input', () => {
+      const q = filterInput.value.trim().toLowerCase();
+      links.forEach(a => {
+        const text = a.textContent.toLowerCase();
+        a.parentElement.style.display = text.includes(q) ? '' : 'none';
+      });
+    });
+
+    // Destacar enlace activo según scroll
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        const id = entry.target.getAttribute('id');
+        const link = tocList.querySelector(`a[href="#${id}"]`);
+        if (!link) return;
+        if (entry.isIntersecting) {
+          links.forEach(l => l.classList.remove('active'));
+          link.classList.add('active');
+        }
+      });
+    }, { rootMargin: "-20% 0px -70% 0px", threshold: 0.1 });
+
+    document.querySelectorAll('article.section').forEach(sec => observer.observe(sec));
+
+    // Suavizar scroll
+    document.documentElement.style.scrollBehavior = 'smooth';
+  </script>
+</body>
+</html>
